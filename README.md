@@ -1,6 +1,6 @@
 # DevSecOps Pipeline Platform
 
-[![Pipeline Status](https://github.com/HimanM/DevOps-Project-11/actions/workflows/devsecops-pipeline.yml/badge.svg)](https://github.com/HimanM/DevOps-Project-11/actions/workflows/devsecops-pipeline.yml)
+[![Pipeline Status](https://github.com/HimanM/devsecops-aws-pipeline-githubactions/actions/workflows/devsecops-pipeline.yml/badge.svg)](https://github.com/HimanM/devsecops-aws-pipeline-githubactions/actions/workflows/devsecops-pipeline.yml)
 
 A production-grade DevSecOps demonstration platform implementing enterprise-level security standards across the entire software delivery lifecycle. This project showcases **Security** as a first-class citizen in CI/CD, Infrastructure as Code, container management, and Policy-as-Code enforcement.
 
@@ -528,8 +528,8 @@ After this initial setup, the CI/CD pipeline is fully automated.
 
 ```bash
 # Clone the repository
-git clone https://github.com/HimanM/DevOps-Project-11.git
-cd DevOps-Project-11
+git clone https://github.com/HimanM/devsecops-aws-pipeline-githubactions.git
+cd devsecops-aws-pipeline-githubactions
 
 # Backend
 cd backend && npm install && npm run dev

@@ -15,9 +15,9 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-    title: "DevSecOps Pipeline Platform | DevOps-Project-11",
+    title: "DevSecOps Pipeline Platform | devsecops-aws-pipeline-githubactions",
     description: "Enterprise-grade DevSecOps demonstration showcasing CI/CD security, Infrastructure as Code, container security, and Policy-as-Code implementation with AWS, Terraform, and GitHub Actions.",
-    keywords: ["DevSecOps", "CI/CD", "Security", "Terraform", "AWS", "Containers", "OPA", "GitHub Actions", "Infrastructure as Code", "Policy-as-Code", "DevOps-Project-11"],
+    keywords: ["DevSecOps", "CI/CD", "Security", "Terraform", "AWS", "Containers", "OPA", "GitHub Actions", "Infrastructure as Code", "Policy-as-Code", "devsecops-aws-pipeline-githubactions"],
     authors: [{ name: "Himan Manduja" }],
     creator: "Himan Manduja",
     robots: "index, follow",
@@ -27,14 +27,14 @@ export const metadata: Metadata = {
         apple: "/favicon.ico",
     },
     openGraph: {
-        title: "DevSecOps Pipeline Platform | DevOps-Project-11",
+        title: "DevSecOps Pipeline Platform | devsecops-aws-pipeline-githubactions",
         description: "Production-grade DevSecOps demonstration with enterprise security standards featuring CI/CD security, IaC, and Policy-as-Code",
         type: "website",
-        siteName: "DevOps-Project-11",
+        siteName: "devsecops-aws-pipeline-githubactions",
     },
     twitter: {
         card: "summary_large_image",
-        title: "DevSecOps Pipeline Platform | DevOps-Project-11",
+        title: "DevSecOps Pipeline Platform | devsecops-aws-pipeline-githubactions",
         description: "Enterprise-grade DevSecOps demonstration with CI/CD security and Policy-as-Code",
     },
 };

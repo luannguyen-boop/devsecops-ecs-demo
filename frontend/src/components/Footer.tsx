@@ -34,7 +34,7 @@ export default function Footer() {
                         </p>
                         <div className="flex gap-4">
                             <a
-                                href="https://github.com/himanm/DevOps-Project-11"
+                                href="https://github.com/himanm/devsecops-aws-pipeline-githubactions"
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="p-2 rounded-lg bg-slate-800/50 hover:bg-slate-700/50 transition-colors text-slate-400 hover:text-white"

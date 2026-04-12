@@ -26,7 +26,7 @@ FROM node:20-alpine AS runner
 LABEL org.opencontainers.image.title="DevSecOps Backend"
 LABEL org.opencontainers.image.description="Secure backend API for DevSecOps demonstration"
 LABEL org.opencontainers.image.vendor="DevSecOps Team"
-LABEL org.opencontainers.image.source="https://github.com/himanm/DevOps-Project-11"
+LABEL org.opencontainers.image.source="https://github.com/himanm/devsecops-aws-pipeline-githubactions"
 
 # Security: Create non-root user
 RUN addgroup --system --gid 1001 nodejs && \

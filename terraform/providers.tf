@@ -30,7 +30,7 @@ provider "aws" {
       Project     = var.project_name
       Environment = var.environment
       ManagedBy   = "Terraform"
-      Repository  = "github.com/himanm/DevOps-Project-11"
+      Repository  = "github.com/himanm/devsecops-aws-pipeline-githubactions"
     }
   }
 }
