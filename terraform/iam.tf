@@ -145,8 +145,8 @@ resource "aws_iam_role" "github_actions" {
         }
         StringLike = {
           "token.actions.githubusercontent.com:sub" = [
-            "repo:HimanM/DevOps-Project-11:*",
-            "repo:himanm/DevOps-Project-11:*"
+            "repo:HimanM/devsecops-aws-pipeline-githubactions:*",
+            "repo:himanm/devsecops-aws-pipeline-githubactions:*"
           ]
         }
       }

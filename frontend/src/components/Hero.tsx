@@ -42,7 +42,7 @@ export default function Hero() {
                     {/* Project Tag */}
                     <div className="inline-flex items-center gap-2 px-3 py-1 mb-6 ml-3 rounded-md bg-devsec-600/30 border border-devsec-500/50 animate-in">
                         <span className="text-xs font-mono font-semibold text-devsec-400">
-                            DevOps-Project-11
+                            devsecops-aws-pipeline-githubactions
                         </span>
                     </div>
 

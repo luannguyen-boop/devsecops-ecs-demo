@@ -86,7 +86,7 @@ jobs:
                               </ol>
                               <div className="mt-6 flex gap-4">
                                   <a 
-                                      href="https://github.com/HimanM/DevOps-Project-11" 
+                                      href="https://github.com/HimanM/devsecops-aws-pipeline-githubactions" 
                                       target="_blank"
                                       rel="noopener noreferrer"
                                       className="btn-primary inline-flex items-center gap-2"
