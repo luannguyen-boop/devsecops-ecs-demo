@@ -1,3 +1,9 @@
+<!-- BANNER_START -->
+<p align="center">
+  <img src="./.banner/banner.svg" width="100%" alt="Project Banner">
+</p>
+<!-- BANNER_END -->
+
 # DevSecOps Pipeline Platform
 
 [![Pipeline Status](https://github.com/HimanM/devsecops-aws-pipeline-githubactions/actions/workflows/devsecops-pipeline.yml/badge.svg)](https://github.com/HimanM/devsecops-aws-pipeline-githubactions/actions/workflows/devsecops-pipeline.yml)
