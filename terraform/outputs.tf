@@ -57,10 +57,6 @@ output "frontend_url" {
   value       = var.enable_https ? "https://${aws_lb.public.dns_name}" : "http://${aws_lb.public.dns_name}"
 }
 
-output "github_actions_role_arn" {
-  description = "ARN of the IAM role for GitHub Actions"
-  value       = aws_iam_role.github_actions.arn
-}
 
 output "ecs_execution_role_arn" {
   description = "ARN of the ECS task execution role"

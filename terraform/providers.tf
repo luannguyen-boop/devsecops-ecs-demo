@@ -13,10 +13,11 @@ terraform {
     }
   }
 
+  # Partial backend config: bucket is passed at init time
+  #   terraform init -backend-config="bucket=<state-bucket>"
   backend "s3" {
-    bucket       = "devsecops-project-11-tfstate"
     key          = "production/terraform.tfstate"
-    region       = "us-west-2"
+    region       = "ap-southeast-1"
     encrypt      = true
     use_lockfile = true
   }
@@ -30,7 +31,7 @@ provider "aws" {
       Project     = var.project_name
       Environment = var.environment
       ManagedBy   = "Terraform"
-      Repository  = "github.com/himanm/devsecops-aws-pipeline-githubactions"
+      Repository  = "github.com/luannguyen-boop/devsecops-ecs-demo"
     }
   }
 }

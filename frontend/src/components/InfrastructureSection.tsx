@@ -19,7 +19,7 @@ const terraformFiles = [
   backend "s3" {
     bucket         = "devsecops-terraform-state"
     key            = "production/terraform.tfstate"
-    region         = "us-west-2"
+    region         = "ap-southeast-1"
     encrypt        = true
     dynamodb_table = "terraform-state-lock"
   }

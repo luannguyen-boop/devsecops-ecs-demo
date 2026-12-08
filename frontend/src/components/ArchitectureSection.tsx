@@ -68,7 +68,7 @@ export default function ArchitectureSection() {
         },
         {
             title: "Encrypted Communications",
-            description: "All traffic encrypted in transit via TLS. Images scanned and pulled securely from GHCR.",
+            description: "All traffic encrypted in transit via TLS. Images scanned and pulled securely from Amazon ECR.",
             icon: <FaShieldAlt className="w-5 h-5" />,
         },
         {

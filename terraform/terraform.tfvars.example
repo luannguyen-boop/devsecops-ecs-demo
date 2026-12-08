@@ -1,16 +1,15 @@
 # Production Environment Configuration
 # Copy to terraform.tfvars and customize
 
-aws_region   = "us-west-2"
-project_name = "devsecops-project-11"
+aws_region   = "ap-southeast-1"
+project_name = "devsecops-ecs-demo"
 environment  = "production"
 
 vpc_cidr           = "10.0.0.0/16"
-availability_zones = ["us-west-2a", "us-west-2b"]
+availability_zones = ["ap-southeast-1a", "ap-southeast-1b"]
 
-# Container Images
-frontend_image = "ghcr.io/himanm/devops-project-11-frontend:latest"
-backend_image  = "ghcr.io/himanm/devops-project-11-backend:latest"
+# Container image tag (git short SHA pushed to ECR)
+image_tag = "bootstrap"
 
 # Task Resources
 frontend_cpu    = 256

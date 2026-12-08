@@ -1,6 +1,20 @@
 # -----------------------------
-# DevSecOps CI/CD Pipeline
-# Comprehensive security-first workflow
+# DevSecOps CI/CD Pipeline -> Amazon ECS (Fargate)
+#
+# Gates (fail = pipeline stops):
+#   1. Secret scanning ............ Gitleaks
+#   2. Lint & build ............... ESLint / next build (npm audit = report only)
+#   3. SAST ....................... SonarQube Cloud quality gate (runs if SONAR_TOKEN is set)
+#   4. SCA on PR .................. GitHub dependency review (HIGH+)
+#   5. Image scan before push ..... Trivy (CRITICAL/HIGH with a fix)
+#   6. IaC scan ................... terraform validate + Checkov
+#   7. Policy as code ............. OPA / Conftest on the Terraform plan
+#   8. Approval ................... "production" environment (required reviewers)
+#
+# AWS access is OIDC only (no access keys):
+#   AWS_CI_ROLE_ARN      -> main branch + PRs: plan, push to ECR, read-only on infra
+#   AWS_DEPLOY_ROLE_ARN  -> only jobs in the "production" environment: terraform apply
+# All third-party actions are pinned to a full commit SHA.
 # -----------------------------
 
 name: DevSecOps Pipeline
@@ -11,260 +25,194 @@ on:
     paths-ignore:
       - "**.md"
       - "docs/**"
-      - ".github/**"
       - "LICENSE"
-      - "CNAME"
   pull_request:
     branches: [main]
   workflow_dispatch:
 
 env:
-  AWS_REGION: us-west-2
-  REGISTRY: ghcr.io
-  # Image names must be lowercase for GHCR
-  FRONTEND_IMAGE: ghcr.io/himanm/devops-project-11-frontend
-  BACKEND_IMAGE: ghcr.io/himanm/devops-project-11-backend
+  AWS_REGION: ap-southeast-1
+  PROJECT: devsecops-ecs-demo
 
 permissions:
-  contents: write
-  packages: write
-  security-events: write
+  contents: read
   id-token: write
 
 jobs:
   # ===========================================
-  # Stage 1: Secret Scanning
+  # Gate 1: Secret Scanning
   # ===========================================
   secret-scan:
-    name: Secret Scanning
+    name: Secret Scanning (Gitleaks)
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
       - name: Run Gitleaks
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
 
   # ===========================================
-  # Stage 1.5: Change Detection
-  # ===========================================
-  changes:
-    name: Change Detection
-    runs-on: ubuntu-latest
-    outputs:
-      frontend: ${{ steps.filter.outputs.frontend }}
-      backend: ${{ steps.filter.outputs.backend }}
-      any: ${{ steps.filter.outputs.frontend == 'true' || steps.filter.outputs.backend == 'true' }}
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Filter paths
-        uses: dorny/paths-filter@v3
-        id: filter
-        with:
-          filters: |
-            frontend:
-              - 'frontend/**'
-            backend:
-              - 'backend/**'
-
-  # ===========================================
-  # Stage 2: Frontend Lint & Build
+  # Gate 2: Lint & Build
   # ===========================================
   frontend-lint-build:
     name: Frontend Lint & Build
     runs-on: ubuntu-latest
-    needs: [secret-scan, changes]
-    if: needs.changes.outputs.frontend == 'true'
+    needs: [secret-scan]
     defaults:
       run:
         working-directory: frontend
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "latest"
+          node-version: "22"
           cache: "npm"
           cache-dependency-path: frontend/package-lock.json
 
-      - name: Install dependencies
-        run: npm ci
-
+      - run: npm ci
       - name: Run ESLint
         run: npm run lint
-
       - name: Build application
         run: npm run build
 
-  # ===========================================
-  # Stage 3: Backend Lint & Build
-  # ===========================================
   backend-lint-build:
-    name: Backend Lint & Build
+    name: Backend Lint & Audit
     runs-on: ubuntu-latest
-    needs: [secret-scan, changes]
-    if: needs.changes.outputs.backend == 'true'
+    needs: [secret-scan]
     defaults:
       run:
         working-directory: backend
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "latest"
+          node-version: "22"
           cache: "npm"
           cache-dependency-path: backend/package-lock.json
 
-      - name: Install dependencies
-        run: npm ci
-
+      - run: npm ci
       - name: Run ESLint
         run: npm run lint
-
-      - name: Check for vulnerabilities
-        run: npm audit --audit-level=high || true
+      - name: npm audit (report only, does not block)
+        run: npm audit --audit-level=high || echo "::warning::npm audit found HIGH+ advisories (report only)"
 
   # ===========================================
-  # Stage 4: Container Build & Push
+  # Gate 3: SAST - SonarQube Cloud
   # ===========================================
-  container-build-push:
-    name: Container Build & Push
+  sast-sonarqube:
+    name: SAST (SonarQube Cloud)
     runs-on: ubuntu-latest
-    needs: [frontend-lint-build, backend-lint-build, changes]
-    if: |
-      always() &&
-      !contains(needs.*.result, 'failure') &&
-      !contains(needs.*.result, 'cancelled')
-    outputs:
-      frontend_sha: ${{ steps.vars.outputs.frontend_sha }}
-      backend_sha: ${{ steps.vars.outputs.backend_sha }}
+    needs: [secret-scan]
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - name: Set variables
-        id: vars
-        run: |
-          # Calculate distinct SHA for each component
-          # If changed, it will be HEAD. If not, it's the last commit that touched the dir.
-          FRONTEND_SHA=$(git log -n 1 --pretty=format:%h -- frontend/)
-          BACKEND_SHA=$(git log -n 1 --pretty=format:%h -- backend/)
+      - name: Skip notice
+        if: env.SONAR_TOKEN == ''
+        run: echo "::notice::SONAR_TOKEN not set - SonarQube Cloud scan skipped"
 
-          # Fallback if empty (e.g. new repo)
-          [ -z "$FRONTEND_SHA" ] && FRONTEND_SHA=$(git rev-parse --short HEAD)
-          [ -z "$BACKEND_SHA" ] && BACKEND_SHA=$(git rev-parse --short HEAD)
-
-          echo "frontend_sha=$FRONTEND_SHA" >> $GITHUB_OUTPUT
-          echo "backend_sha=$BACKEND_SHA" >> $GITHUB_OUTPUT
-
-          echo "Frontend SHA: $FRONTEND_SHA"
-          echo "Backend SHA: $BACKEND_SHA"
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Login to GitHub Container Registry
-        uses: docker/login-action@v3
+      - name: SonarQube Cloud scan + quality gate
+        if: env.SONAR_TOKEN != ''
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
         with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Extract frontend metadata
-        id: meta-frontend
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ env.FRONTEND_IMAGE }}
-          tags: |
-            type=raw,value=latest
-            type=raw,value=${{ steps.vars.outputs.frontend_sha }}
-
-      - name: Extract backend metadata
-        id: meta-backend
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ env.BACKEND_IMAGE }}
-          tags: |
-            type=raw,value=latest
-            type=raw,value=${{ steps.vars.outputs.backend_sha }}
-
-      - name: Build and push frontend image
-        if: needs.changes.outputs.frontend == 'true' || github.event_name == 'workflow_dispatch'
-        uses: docker/build-push-action@v5
-        with:
-          context: ./frontend
-          push: true
-          tags: ${{ steps.meta-frontend.outputs.tags }}
-          labels: ${{ steps.meta-frontend.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-      - name: Build and push backend image
-        if: needs.changes.outputs.backend == 'true' || github.event_name == 'workflow_dispatch'
-        uses: docker/build-push-action@v5
-        with:
-          context: ./backend
-          push: true
-          tags: ${{ steps.meta-backend.outputs.tags }}
-          labels: ${{ steps.meta-backend.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          args: >
+            -Dsonar.qualitygate.wait=true
 
   # ===========================================
-  # Stage 5: Container Security Scan
+  # Gate 4: SCA on pull requests
   # ===========================================
-  container-security-scan:
-    name: Container Security Scan
+  dependency-review:
+    name: Dependency Review (SCA)
     runs-on: ubuntu-latest
-    needs: [container-build-push, changes]
-    if: always() && (needs.container-build-push.result == 'success' || needs.container-build-push.result == 'skipped')
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      pull-requests: write
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Login to GitHub Container Registry
-        uses: docker/login-action@v3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Scan frontend image
-        uses: aquasecurity/trivy-action@0.28.0
-        with:
-          image-ref: "${{ env.FRONTEND_IMAGE }}:latest"
-          format: "table"
-          exit-code: "1"
-          ignore-unfixed: true
-          vuln-type: "os,library"
-          severity: "CRITICAL,HIGH"
-
-      - name: Scan backend image
-        uses: aquasecurity/trivy-action@0.28.0
-        with:
-          image-ref: "${{ env.BACKEND_IMAGE }}:latest"
-          format: "table"
-          exit-code: "1"
-          ignore-unfixed: true
-          vuln-type: "os,library"
-          severity: "CRITICAL,HIGH"
+          fail-on-severity: high
+          comment-summary-in-pr: on-failure
 
   # ===========================================
-  # Stage 6: Terraform Format & Validate
+  # Gate 5: Build image -> Trivy scan -> push to ECR (main only)
+  # ===========================================
+  image-build-scan-push:
+    name: Image Build, Scan & Push (${{ matrix.component }})
+    runs-on: ubuntu-latest
+    needs: [frontend-lint-build, backend-lint-build, sast-sonarqube]
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [frontend, backend]
+    outputs:
+      image_tag: ${{ steps.vars.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Image tag = git short SHA (never "latest")
+        id: vars
+        run: echo "tag=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build image (local, not pushed yet)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ./${{ matrix.component }}
+          load: true
+          push: false
+          tags: local/${{ matrix.component }}:${{ steps.vars.outputs.tag }}
+          cache-from: type=gha,scope=${{ matrix.component }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.component }}
+
+      - name: Trivy scan (block CRITICAL/HIGH with a fix)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: local/${{ matrix.component }}:${{ steps.vars.outputs.tag }}
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
+
+      - name: Configure AWS credentials (OIDC, CI role)
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.AWS_CI_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2.2.0
+
+      - name: Push to ECR (immutable tag)
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          TAG: ${{ steps.vars.outputs.tag }}
+          COMPONENT: ${{ matrix.component }}
+        run: |
+          IMAGE="$REGISTRY/$PROJECT-$COMPONENT:$TAG"
+          docker tag "local/$COMPONENT:$TAG" "$IMAGE"
+          docker push "$IMAGE"
+          echo "### $COMPONENT image" >> "$GITHUB_STEP_SUMMARY"
+          echo "\`$IMAGE\`" >> "$GITHUB_STEP_SUMMARY"
+
+  # ===========================================
+  # Gate 6: Terraform fmt/validate + Checkov
   # ===========================================
   terraform-format-validate:
     name: Terraform Format & Validate
@@ -274,392 +222,164 @@ jobs:
       run:
         working-directory: terraform
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false
+      - run: terraform validate
 
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: "latest"
-
-      - name: Terraform Format Check
-        run: terraform fmt -check -recursive
-
-      - name: Terraform Init
-        run: terraform init -backend=false
-
-      - name: Terraform Validate
-        run: terraform validate
-
-  # ===========================================
-  # Stage 7: IaC Security Scan (Checkov)
-  # ===========================================
   iac-security-scan:
-    name: IaC Security Scan
+    name: IaC Security Scan (Checkov)
     runs-on: ubuntu-latest
     needs: [terraform-format-validate]
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Run Checkov
-        uses: bridgecrewio/checkov-action@v12
+        uses: bridgecrewio/checkov-action@fbad74212186c2f7e34d7c9ca11520926da12d14 # v12.3150.0
         with:
           directory: terraform/
           framework: terraform
           output_format: cli
           soft_fail: false
-          # Skipped checks for learning project (not production-critical):
-          # CKV_AWS_144: S3 cross-region replication
-          # CKV_AWS_145: S3 KMS encryption
-          # CKV2_AWS_28: WAF protection for ALB
-          # CKV_AWS_18: S3 access logging
-          # CKV_AWS_21: S3 versioning
-          # CKV2_AWS_61: S3 lifecycle configuration
-          # CKV2_AWS_62: S3 event notifications
-          # CKV_AWS_103: TLS 1.2 for load balancer
-          # CKV_AWS_378: HTTP protocol on load balancer
-          # CKV2_AWS_20: HTTP to HTTPS redirect
-          # CKV_AWS_130: Public IP on subnets
-          # CKV2_AWS_12: Default VPC security group
-          # CKV_AWS_355: IAM policy resource constraints
-          # CKV_AWS_290: IAM write access constraints
-          # CKV_AWS_2: ALB HTTPS protocol
-          # CKV_AWS_158: CloudWatch log encryption
-          # CKV_AWS_338: CloudWatch log retention (1 year)
-          # CKV_AWS_289: IAM permissions management
-          # CKV_AWS_260: Port 80 ingress from 0.0.0.0/0
-          # CKV_AWS_131: ALB drop HTTP headers
-          # CKV_AWS_150: Load balancer deletion protection
-          # CKV_AWS_91: ELBv2 access logging
+          # Accepted exceptions for this demo (each one is a reviewed decision):
+          # CKV_AWS_144 S3 cross-region replication | CKV_AWS_145 S3 KMS encryption
+          # CKV2_AWS_28 WAF on ALB | CKV_AWS_18 S3 access logging | CKV_AWS_21 S3 versioning
+          # CKV2_AWS_61 S3 lifecycle | CKV2_AWS_62 S3 event notifications
+          # CKV_AWS_103 / CKV_AWS_378 / CKV2_AWS_20 / CKV_AWS_2 HTTPS on ALB (no domain in demo)
+          # CKV_AWS_130 public IP on public subnets | CKV2_AWS_12 default VPC SG
+          # CKV_AWS_355 / CKV_AWS_290 / CKV_AWS_289 IAM resource constraints
+          # CKV_AWS_158 log KMS | CKV_AWS_338 log retention 1y | CKV_AWS_260 port 80 from internet
+          # CKV_AWS_131 drop invalid headers | CKV_AWS_150 ALB deletion protection | CKV_AWS_91 ALB logs
           skip_check: CKV_AWS_144,CKV_AWS_145,CKV2_AWS_28,CKV_AWS_18,CKV_AWS_21,CKV2_AWS_61,CKV2_AWS_62,CKV_AWS_103,CKV_AWS_378,CKV2_AWS_20,CKV_AWS_130,CKV2_AWS_12,CKV_AWS_355,CKV_AWS_290,CKV_AWS_2,CKV_AWS_158,CKV_AWS_338,CKV_AWS_289,CKV_AWS_260,CKV_AWS_131,CKV_AWS_150,CKV_AWS_91
 
   # ===========================================
-  # Stage 8: OPA Policy Enforcement
-  # ===========================================
-  opa-policy-check:
-    name: OPA Policy Enforcement
-    runs-on: ubuntu-latest
-    needs: [terraform-format-validate]
-    defaults:
-      run:
-        working-directory: terraform
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
-          aws-region: ${{ env.AWS_REGION }}
-
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: "latest"
-
-      - name: Install Conftest
-        run: |
-          wget -q https://github.com/open-policy-agent/conftest/releases/download/v0.46.0/conftest_0.46.0_Linux_x86_64.tar.gz
-          tar xzf conftest_0.46.0_Linux_x86_64.tar.gz
-          sudo mv conftest /usr/local/bin/
-
-      - name: Terraform Init
-        run: terraform init
-
-      - name: Generate Terraform Plan JSON
-        run: |
-          terraform plan -out=tfplan -input=false -var="frontend_image=${{ env.FRONTEND_IMAGE }}:latest" -var="backend_image=${{ env.BACKEND_IMAGE }}:latest" || true
-          terraform show -json tfplan > tfplan.json || echo '{"resource_changes":[]}' > tfplan.json
-
-      - name: Run OPA Policy Check
-        run: conftest test tfplan.json --policy ../policies/ --all-namespaces
-
-  # ===========================================
-  # Stage 9: Terraform Plan
+  # Gate 7: Terraform plan + OPA policy check
   # ===========================================
   terraform-plan:
-    name: Terraform Plan
+    name: Terraform Plan & OPA Policy Check
     runs-on: ubuntu-latest
-    needs:
-      [
-        container-security-scan,
-        iac-security-scan,
-        opa-policy-check,
-        container-build-push,
-      ]
-    if: |
-      always() && 
-      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && 
-      github.ref == 'refs/heads/main' &&
-      (needs.container-security-scan.result == 'success' || needs.container-security-scan.result == 'skipped') &&
-      (needs.iac-security-scan.result == 'success' || needs.iac-security-scan.result == 'skipped') &&
-      (needs.opa-policy-check.result == 'success' || needs.opa-policy-check.result == 'skipped')
+    needs: [iac-security-scan, image-build-scan-push]
     defaults:
       run:
         working-directory: terraform
     outputs:
-      plan-exitcode: ${{ steps.plan.outputs.exitcode }}
+      has_changes: ${{ steps.plan.outputs.has_changes }}
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
+      - name: Configure AWS credentials (OIDC, CI role - read only)
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
-          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          role-to-assume: ${{ secrets.AWS_CI_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
-          terraform_version: "latest"
+          terraform_wrapper: false
+
+      - name: Install Conftest
+        run: |
+          curl -sSL -o conftest.tar.gz https://github.com/open-policy-agent/conftest/releases/download/v0.71.1/conftest_0.71.1_Linux_x86_64.tar.gz
+          tar xzf conftest.tar.gz conftest && sudo mv conftest /usr/local/bin/ && rm conftest.tar.gz
 
       - name: Terraform Init
-        run: terraform init
+        run: terraform init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
 
       - name: Terraform Plan
         id: plan
         env:
-          FRONTEND_TAG: ${{ needs.container-build-push.outputs.frontend_sha }}
-          BACKEND_TAG: ${{ needs.container-build-push.outputs.backend_sha }}
+          IMAGE_TAG: ${{ needs.image-build-scan-push.outputs.image_tag }}
         run: |
-          # Always use the specific image tags (Smart Versioning)
-          # If component didn't change, tag is old SHA -> Terraform sees no change -> No Deploy
-          # If component changed, tag is new SHA -> Terraform sees change -> Deploy
-          terraform plan -out=tfplan -detailed-exitcode \
-            -var="frontend_image=${{ env.FRONTEND_IMAGE }}:$FRONTEND_TAG" \
-            -var="backend_image=${{ env.BACKEND_IMAGE }}:$BACKEND_TAG" || echo "exitcode=$?" >> $GITHUB_OUTPUT
+          set +e
+          terraform plan -input=false -lock=false -detailed-exitcode -out=tfplan -var="image_tag=${IMAGE_TAG}"
+          code=$?
+          set -e
+          [ "$code" -eq 1 ] && exit 1
+          echo "has_changes=$([ "$code" -eq 2 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          terraform show -json tfplan > tfplan.json
 
-      - name: Upload Plan
-        uses: actions/upload-artifact@v4
+      - name: OPA policy check (Conftest)
+        run: conftest test tfplan.json --policy ../policies/ --all-namespaces
+
+      - name: Upload plan
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: terraform-plan
           path: terraform/tfplan
           retention-days: 5
 
   # ===========================================
-  # Stage 10: Manual Approval
-  # ===========================================
-  manual-approval:
-    name: Manual Approval
-    runs-on: ubuntu-latest
-    needs: [terraform-plan]
-    if: always() && needs.terraform-plan.result == 'success'
-    environment: production
-    steps:
-      - name: Approval checkpoint
-        run: echo "Deployment approved for production environment"
-
-  # ===========================================
-  # Stage 11: Terraform Apply
+  # Gate 8: Approval + Apply (production environment, deploy role)
   # ===========================================
   terraform-apply:
-    name: Terraform Apply
+    name: Deploy to Production (approval required)
     runs-on: ubuntu-latest
-    needs: [manual-approval, container-build-push]
-    if: always() && needs.manual-approval.result == 'success' && (needs.container-build-push.result == 'success' || needs.container-build-push.result == 'skipped')
+    needs: [terraform-plan]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.terraform-plan.outputs.has_changes == 'true'
+    environment: production
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
     defaults:
       run:
         working-directory: terraform
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
+      - name: Configure AWS credentials (OIDC, deploy role)
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
-          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
-          terraform_version: "latest"
+          terraform_wrapper: false
 
-      - name: Terraform Init
-        run: terraform init
+      - run: terraform init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
 
-      - name: Download Plan
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: terraform-plan
           path: terraform/
 
-      - name: Terraform Apply
-        run: terraform apply -auto-approve tfplan
+      - name: Terraform Apply (approved plan only)
+        run: terraform apply -input=false tfplan
+
+      - name: Deployment summary
+        run: |
+          echo "### Deployed" >> "$GITHUB_STEP_SUMMARY"
+          echo "Frontend URL: $(terraform output -raw frontend_url 2>/dev/null || echo n/a)" >> "$GITHUB_STEP_SUMMARY"
 
   # ===========================================
-  # Stage 12: Post-Deploy Drift Detection
+  # Post-deploy drift detection (report only)
   # ===========================================
   drift-detection:
     name: Drift Detection
     runs-on: ubuntu-latest
     needs: [terraform-apply]
-    if: |
-      always() &&
-      !contains(needs.*.result, 'failure') &&
-      !contains(needs.*.result, 'cancelled')
     defaults:
       run:
         working-directory: terraform
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
+      - name: Configure AWS credentials (OIDC, CI role - read only)
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
-          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          role-to-assume: ${{ secrets.AWS_CI_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
-          terraform_version: "latest"
-
-      - name: Install Conftest
-        run: |
-          wget -q https://github.com/open-policy-agent/conftest/releases/download/v0.46.0/conftest_0.46.0_Linux_x86_64.tar.gz
-          tar xzf conftest_0.46.0_Linux_x86_64.tar.gz
-          sudo mv conftest /usr/local/bin/
-
-      - name: Terraform Init
-        run: terraform init
-
-      - name: Detect Drift
-        id: drift
-        run: |
-          terraform plan -detailed-exitcode -out=driftplan || exitcode=$?
-          if [ "$exitcode" == "2" ]; then
-            echo "drift_detected=true" >> $GITHUB_OUTPUT
-            echo "WARNING: Infrastructure drift detected!"
-          else
-            echo "drift_detected=false" >> $GITHUB_OUTPUT
-            echo "No drift detected."
-          fi
-
-      - name: Generate Drift Plan JSON
-        if: steps.drift.outputs.drift_detected == 'true'
-        run: terraform show -json driftplan > driftplan.json
-
-      - name: Re-validate OPA Policies
-        if: steps.drift.outputs.drift_detected == 'true'
-        run: conftest test driftplan.json --policy ../policies/ --all-namespaces
-
-  # ===========================================
-  # Stage 13: Update Image Tags (Bot)
-  # ===========================================
-  update-image-tags:
-    name: Update Image Tags
-    runs-on: ubuntu-latest
-    needs: [container-build-push]
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Update Terraform variables
-        run: |
-          FRONTEND_SHA=${{ needs.container-build-push.outputs.frontend_sha }}
-          BACKEND_SHA=${{ needs.container-build-push.outputs.backend_sha }}
-
-          # Update frontend image
-          sed -i "s|ghcr.io/himanm/devops-project-11-frontend:[a-zA-Z0-9]*|ghcr.io/himanm/devops-project-11-frontend:${FRONTEND_SHA}|g" terraform/variables.tf
-
-          # Update backend image
-          sed -i "s|ghcr.io/himanm/devops-project-11-backend:[a-zA-Z0-9]*|ghcr.io/himanm/devops-project-11-backend:${BACKEND_SHA}|g" terraform/variables.tf
-
-      - name: Commit and push changes
-        run: |
-          git config --local user.email "github-actions[bot]@users.noreply.github.com"
-          git config --local user.name "github-actions[bot]"
-
-          git add terraform/variables.tf
-          git diff --staged --quiet || git commit -m "chore: update image tags [skip ci]"
-          git push
-
-  # ===========================================
-  # Stage 14: Update README with Deployment Info
-  # ===========================================
-  update-readme-outputs:
-    name: Update README Outputs
-    runs-on: ubuntu-latest
-    needs: [terraform-apply]
-    if: always() && needs.terraform-apply.result == 'success'
-    defaults:
-      run:
-        working-directory: terraform
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
-          aws-region: ${{ env.AWS_REGION }}
-
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: "latest"
           terraform_wrapper: false
 
-      - name: Terraform Init
-        run: terraform init
+      - run: terraform init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
 
-      - name: Get Terraform Outputs
-        id: outputs
+      - name: Detect drift (refresh-only plan)
         run: |
-          # Get outputs as JSON
-          FRONTEND_URL=$(terraform output -raw frontend_url 2>/dev/null || echo "Deployment pending")
-          ECS_CLUSTER=$(terraform output -raw ecs_cluster_name 2>/dev/null || echo "Not deployed")
-          PUBLIC_ALB=$(terraform output -raw public_alb_dns 2>/dev/null || echo "Not deployed")
-
-          echo "frontend_url=${FRONTEND_URL}" >> $GITHUB_OUTPUT
-          echo "ecs_cluster=${ECS_CLUSTER}" >> $GITHUB_OUTPUT
-          echo "public_alb=${PUBLIC_ALB}" >> $GITHUB_OUTPUT
-          echo "timestamp=$(date -u '+%Y-%m-%d %H:%M:%S UTC')" >> $GITHUB_OUTPUT
-
-      - name: Update README with Deployment Info
-        run: |
-          cd ..
-
-          # Create the new deployment section content
-          cat > /tmp/deployment_section.md << 'EOF'
-          <!-- DEPLOYMENT_OUTPUTS_START -->
-          ## Live Deployment
-
-          > **Infrastructure is deployed and running!**
-
-          | Resource | Value |
-          |----------|-------|
-          | **Frontend URL** | [${{ steps.outputs.outputs.frontend_url }}](${{ steps.outputs.outputs.frontend_url }}) |
-          | **ECS Cluster** | `${{ steps.outputs.outputs.ecs_cluster }}` |
-          | **AWS Region** | `${{ env.AWS_REGION }}` |
-          | **Last Deployed** | ${{ steps.outputs.outputs.timestamp }} |
-
-          <!-- DEPLOYMENT_OUTPUTS_END -->
-          EOF
-
-          # Use perl to robustly replace the section (sed can cause duplicates in range matches)
-          perl -i -0777 -pe '
-            BEGIN { local $/; open(F, "/tmp/deployment_section.md"); $content = <F>; close F; }
-            s/<!-- DEPLOYMENT_OUTPUTS_START -->.*<!-- DEPLOYMENT_OUTPUTS_END -->/$content/s
-          ' README.md
-
-      - name: Commit and push README
-        run: |
-          cd ..
-          git config --local user.email "github-actions[bot]@users.noreply.github.com"
-          git config --local user.name "github-actions[bot]"
-
-          git add README.md
-          git diff --staged --quiet || git commit -m "docs: update deployment outputs [skip ci]"
-          git push
+          set +e
+          terraform plan -input=false -lock=false -detailed-exitcode -refresh-only > /dev/null
+          code=$?
+          if [ "$code" -eq 2 ]; then echo "::warning::Drift detected between state and AWS"; else echo "No drift detected."; fi

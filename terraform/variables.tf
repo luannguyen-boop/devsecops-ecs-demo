@@ -5,13 +5,13 @@
 variable "aws_region" {
   description = "AWS region to deploy resources"
   type        = string
-  default     = "us-west-2"
+  default     = "ap-southeast-1"
 }
 
 variable "project_name" {
   description = "Name of the project, used for resource naming"
   type        = string
-  default     = "devsecops-project-11"
+  default     = "devsecops-ecs-demo"
 }
 
 variable "environment" {
@@ -34,19 +34,13 @@ variable "vpc_cidr" {
 variable "availability_zones" {
   description = "List of availability zones to use"
   type        = list(string)
-  default     = ["us-west-2a", "us-west-2b"]
+  default     = ["ap-southeast-1a", "ap-southeast-1b"]
 }
 
-variable "frontend_image" {
-  description = "Docker image for frontend service"
+variable "image_tag" {
+  description = "Image tag (git short SHA) pushed to ECR by the pipeline"
   type        = string
-  default     = "ghcr.io/himanm/devops-project-11-frontend:7ab3545"
-}
-
-variable "backend_image" {
-  description = "Docker image for backend service"
-  type        = string
-  default     = "ghcr.io/himanm/devops-project-11-backend:7ab3545"
+  default     = "bootstrap"
 }
 
 variable "frontend_cpu" {
@@ -76,13 +70,13 @@ variable "backend_memory" {
 variable "frontend_desired_count" {
   description = "Desired number of frontend task instances"
   type        = number
-  default     = 2
+  default     = 1
 }
 
 variable "backend_desired_count" {
   description = "Desired number of backend task instances"
   type        = number
-  default     = 2
+  default     = 1
 }
 
 variable "enable_https" {
@@ -101,4 +95,10 @@ variable "common_tags" {
   description = "Additional tags to apply to all resources"
   type        = map(string)
   default     = {}
+}
+
+variable "single_nat_gateway" {
+  description = "Use one shared NAT gateway instead of one per AZ (cheaper, for demo)"
+  type        = bool
+  default     = true
 }

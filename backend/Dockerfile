@@ -4,7 +4,7 @@
 # -----------------------------
 
 # Stage 1: Dependencies
-FROM node:20-alpine AS deps
+FROM node:22-alpine AS deps
 
 # Security: Don't run as root during build
 RUN addgroup --system --gid 1001 nodejs && \
@@ -20,13 +20,13 @@ RUN npm ci --only=production --ignore-scripts && \
     npm cache clean --force
 
 # Stage 2: Production
-FROM node:20-alpine AS runner
+FROM node:22-alpine AS runner
 
 # Security labels
 LABEL org.opencontainers.image.title="DevSecOps Backend"
 LABEL org.opencontainers.image.description="Secure backend API for DevSecOps demonstration"
 LABEL org.opencontainers.image.vendor="DevSecOps Team"
-LABEL org.opencontainers.image.source="https://github.com/himanm/devsecops-aws-pipeline-githubactions"
+LABEL org.opencontainers.image.source="https://github.com/luannguyen-boop/devsecops-ecs-demo"
 
 # Security: Create non-root user
 RUN addgroup --system --gid 1001 nodejs && \

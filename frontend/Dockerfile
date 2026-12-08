@@ -4,7 +4,7 @@
 # -----------------------------
 
 # Stage 1: Dependencies
-FROM node:20-alpine AS deps
+FROM node:22-alpine AS deps
 RUN apk add --no-cache libc6-compat
 WORKDIR /app
 
@@ -15,7 +15,7 @@ COPY package*.json ./
 RUN npm ci --ignore-scripts && npm cache clean --force
 
 # Stage 2: Builder
-FROM node:20-alpine AS builder
+FROM node:22-alpine AS builder
 WORKDIR /app
 
 # Copy dependencies from deps stage
@@ -30,13 +30,13 @@ ENV NODE_ENV=production
 RUN npm run build
 
 # Stage 3: Production Runner
-FROM node:20-alpine AS runner
+FROM node:22-alpine AS runner
 
 # Security labels
 LABEL org.opencontainers.image.title="DevSecOps Frontend"
 LABEL org.opencontainers.image.description="Next.js frontend for DevSecOps demonstration"
 LABEL org.opencontainers.image.vendor="DevSecOps Team"
-LABEL org.opencontainers.image.source="https://github.com/himanm/devsecops-aws-pipeline-githubactions"
+LABEL org.opencontainers.image.source="https://github.com/luannguyen-boop/devsecops-ecs-demo"
 
 WORKDIR /app
 

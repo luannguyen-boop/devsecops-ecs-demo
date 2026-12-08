@@ -91,14 +91,14 @@ const pipelineStages: PipelineStage[] = [
     {
         id: "container-build",
         name: "Container Build & Push",
-        description: "Build Docker images and push to GitHub Container Registry",
-        tool: "Docker + GHCR",
+        description: "Build Docker images and push to Amazon ECR",
+        tool: "Docker + Amazon ECR",
         icon: <SiDocker className="w-6 h-6" />,
         color: "cyan",
         details: [
             "Multi-stage Docker builds",
-            "Tags with SHA and latest",
-            "Pushes to ghcr.io/himanm/devops-project-11-*",
+            "Tags with git SHA (no latest)",
+            "Pushes to Amazon ECR (immutable tags)",
         ],
         failureExample: "Introduce syntax error in Dockerfile",
     },

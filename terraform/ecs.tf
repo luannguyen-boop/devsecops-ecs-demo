@@ -1,3 +1,10 @@
+# Images are pushed to ECR by the pipeline (repositories created in bootstrap/)
+locals {
+  ecr_registry   = "${data.aws_caller_identity.current.account_id}.dkr.ecr.${var.aws_region}.amazonaws.com"
+  frontend_image = "${local.ecr_registry}/${var.project_name}-frontend:${var.image_tag}"
+  backend_image  = "${local.ecr_registry}/${var.project_name}-backend:${var.image_tag}"
+}
+
 # -----------------------------
 # ECS Cluster and Services
 # Fargate Launch Type
@@ -62,7 +69,7 @@ resource "aws_ecs_task_definition" "frontend" {
   container_definitions = jsonencode([
     {
       name      = "frontend"
-      image     = var.frontend_image
+      image     = local.frontend_image
       essential = true
 
       # Security: Read-only root filesystem
@@ -127,7 +134,7 @@ resource "aws_ecs_task_definition" "backend" {
   container_definitions = jsonencode([
     {
       name      = "backend"
-      image     = var.backend_image
+      image     = local.backend_image
       essential = true
 
       # Security: Read-only root filesystem

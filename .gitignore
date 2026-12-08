@@ -83,3 +83,9 @@ debug/
 # yarn.lock
 conftest.exe
 conftest.zip
+
+# Bootstrap (local state, never commit)
+bootstrap/.terraform/
+bootstrap/*.tfstate
+bootstrap/*.tfstate.*
+bootstrap/.terraform.lock.hcl

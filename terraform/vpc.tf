@@ -51,7 +51,7 @@ resource "aws_subnet" "private" {
 
 # Elastic IP for NAT Gateway
 resource "aws_eip" "nat" {
-  count  = length(var.availability_zones)
+  count  = var.single_nat_gateway ? 1 : length(var.availability_zones)
   domain = "vpc"
 
   tags = {
@@ -63,7 +63,7 @@ resource "aws_eip" "nat" {
 
 # NAT Gateway (one per AZ for high availability)
 resource "aws_nat_gateway" "main" {
-  count         = length(var.availability_zones)
+  count         = var.single_nat_gateway ? 1 : length(var.availability_zones)
   allocation_id = aws_eip.nat[count.index].id
   subnet_id     = aws_subnet.public[count.index].id
 
@@ -95,7 +95,7 @@ resource "aws_route_table" "private" {
 
   route {
     cidr_block     = "0.0.0.0/0"
-    nat_gateway_id = aws_nat_gateway.main[count.index].id
+    nat_gateway_id = aws_nat_gateway.main[var.single_nat_gateway ? 0 : count.index].id
   }
 
   tags = {
