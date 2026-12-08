@@ -1,0 +1,39 @@
+# -----------------------------
+# DEMO ONLY - the "before" pipeline (no security gates).
+# Builds and "ships" whatever is on the branch:
+#   - no secret scanning, no SAST, no image scan, no IaC scan
+#   - image tag "latest" (cannot tell which build is running)
+#   - no approval before production
+# Deploy step is simulated: this workflow never touches AWS.
+# Compare with devsecops-pipeline.yml.
+# -----------------------------
+name: Naive Pipeline (before - no gates)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-deploy:
+    name: Build & Deploy (no gates)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build backend image
+        run: docker build -t demo/backend:latest ./backend
+
+      - name: Build frontend image
+        run: docker build -t demo/frontend:latest ./frontend
+
+      - name: Push image (simulated)
+        run: |
+          echo "docker push <registry>/backend:latest"
+          echo "docker push <registry>/frontend:latest"
+
+      - name: Deploy to production (simulated, no approval)
+        run: |
+          echo "aws ecs update-service --cluster prod --service backend --force-new-deployment"
+          echo "Deployed: backend:latest, frontend:latest -> production"
