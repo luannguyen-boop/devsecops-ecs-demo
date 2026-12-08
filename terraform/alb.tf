@@ -5,7 +5,7 @@
 
 # Public ALB for Frontend
 resource "aws_lb" "public" {
-  name               = "devsecops-11-pub-alb"
+  name               = "devsecops-demo-pub-alb"
   internal           = false
   load_balancer_type = "application"
   security_groups    = [aws_security_group.alb.id]
@@ -26,7 +26,7 @@ resource "aws_lb" "public" {
 
 # Internal ALB for Backend (not publicly accessible)
 resource "aws_lb" "internal" {
-  name               = "devsecops-11-int-alb"
+  name               = "devsecops-demo-int-alb"
   internal           = true
   load_balancer_type = "application"
   security_groups    = [aws_security_group.internal_alb.id]
@@ -90,7 +90,7 @@ resource "aws_s3_bucket_public_access_block" "alb_logs" {
 
 # Frontend Target Group
 resource "aws_lb_target_group" "frontend" {
-  name        = "devsecops-11-fe-tg"
+  name        = "devsecops-demo-fe-tg"
   port        = 3000
   protocol    = "HTTP"
   vpc_id      = aws_vpc.main.id
@@ -109,11 +109,16 @@ resource "aws_lb_target_group" "frontend" {
   tags = {
     Name = "${var.project_name}-frontend-tg"
   }
+
+  # Renaming forces replacement: create the new group before the old one is detached
+  lifecycle {
+    create_before_destroy = true
+  }
 }
 
 # Backend Target Group
 resource "aws_lb_target_group" "backend" {
-  name        = "devsecops-11-be-tg"
+  name        = "devsecops-demo-be-tg"
   port        = 3001
   protocol    = "HTTP"
   vpc_id      = aws_vpc.main.id
@@ -131,6 +136,11 @@ resource "aws_lb_target_group" "backend" {
 
   tags = {
     Name = "${var.project_name}-backend-tg"
+  }
+
+  # Renaming forces replacement: create the new group before the old one is detached
+  lifecycle {
+    create_before_destroy = true
   }
 }
 
