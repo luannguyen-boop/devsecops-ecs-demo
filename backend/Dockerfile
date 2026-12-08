@@ -35,7 +35,7 @@ RUN addgroup --system --gid 1001 nodejs && \
 # Security: Remove unnecessary packages and update
 RUN apk --no-cache add dumb-init && \
     apk upgrade --no-cache && \
-    npm install -g npm@latest
+    rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 
 WORKDIR /app
 
