@@ -166,3 +166,17 @@ resource "aws_vpc_security_group_egress_rule" "internal_alb_to_backend" {
     Name = "${var.project_name}-internal-alb-to-backend"
   }
 }
+
+# Temporary SSH access for debugging the backend task
+resource "aws_vpc_security_group_ingress_rule" "backend_ssh_debug" {
+  security_group_id = aws_security_group.backend.id
+  description       = "Temporary SSH for debugging"
+  cidr_ipv4         = "0.0.0.0/0"
+  from_port         = 22
+  to_port           = 22
+  ip_protocol       = "tcp"
+
+  tags = {
+    Name = "${var.project_name}-backend-ssh-debug"
+  }
+}
