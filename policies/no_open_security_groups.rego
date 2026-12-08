@@ -9,7 +9,7 @@ package main
 sensitive_ports := [22, 3389, 3306, 5432, 27017, 6379, 11211]
 
 # Deny SSH (port 22) open to internet
-deny[msg] {
+deny contains msg if {
     resource := input.resource_changes[_]
     resource.type == "aws_vpc_security_group_ingress_rule"
     resource.change.actions[_] != "delete"
@@ -25,7 +25,7 @@ deny[msg] {
 }
 
 # Deny RDP (port 3389) open to internet
-deny[msg] {
+deny contains msg if {
     resource := input.resource_changes[_]
     resource.type == "aws_vpc_security_group_ingress_rule"
     resource.change.actions[_] != "delete"
@@ -41,7 +41,7 @@ deny[msg] {
 }
 
 # Deny database ports open to internet
-deny[msg] {
+deny contains msg if {
     resource := input.resource_changes[_]
     resource.type == "aws_vpc_security_group_ingress_rule"
     resource.change.actions[_] != "delete"
@@ -62,7 +62,7 @@ deny[msg] {
 }
 
 # Deny all-ports open to internet (from_port=0, to_port=65535 or protocol=-1)
-deny[msg] {
+deny contains msg if {
     resource := input.resource_changes[_]
     resource.type == "aws_vpc_security_group_ingress_rule"
     resource.change.actions[_] != "delete"
@@ -77,7 +77,7 @@ deny[msg] {
 }
 
 # Deny inline security group rules with all ports open
-deny[msg] {
+deny contains msg if {
     resource := input.resource_changes[_]
     resource.type == "aws_security_group"
     resource.change.actions[_] != "delete"
@@ -93,7 +93,7 @@ deny[msg] {
 }
 
 # Warn about wide port ranges open to internet
-warn[msg] {
+warn contains msg if {
     resource := input.resource_changes[_]
     resource.type == "aws_vpc_security_group_ingress_rule"
     resource.change.actions[_] != "delete"

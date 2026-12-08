@@ -30,12 +30,12 @@ taggable_resources := [
 ]
 
 # Check if resource type is taggable
-is_taggable(resource_type) {
+is_taggable(resource_type) if {
     resource_type == taggable_resources[_]
 }
 
 # Deny resources missing required tags
-deny[msg] {
+deny contains msg if {
     resource := input.resource_changes[_]
     resource.change.actions[_] == "create"
     
@@ -59,7 +59,7 @@ deny[msg] {
 }
 
 # Deny empty tag values
-deny[msg] {
+deny contains msg if {
     resource := input.resource_changes[_]
     resource.change.actions[_] == "create"
     
@@ -79,7 +79,7 @@ deny[msg] {
 }
 
 # Warn about resources without Name tag
-warn[msg] {
+warn contains msg if {
     resource := input.resource_changes[_]
     resource.change.actions[_] == "create"
     
@@ -97,7 +97,7 @@ warn[msg] {
 # Validate Environment tag values
 valid_environments := ["development", "staging", "production"]
 
-deny[msg] {
+deny contains msg if {
     resource := input.resource_changes[_]
     resource.change.actions[_] == "create"
     
@@ -117,6 +117,6 @@ deny[msg] {
     )
 }
 
-valid_environment(env) {
+valid_environment(env) if {
     env == valid_environments[_]
 }
