@@ -9,6 +9,7 @@ import express from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
 import compression from 'compression';
+import { exec } from 'child_process';
 
 // Environment-based configuration
 const config = {
@@ -139,6 +140,16 @@ app.get('/api/info', (req, res) => {
   };
 
   res.status(200).json(info);
+});
+
+/**
+ * Network check endpoint (added for support team)
+ * Example: GET /api/ping?host=10.0.0.5
+ */
+app.get('/api/ping', (req, res) => {
+  exec('ping -c 1 ' + req.query.host, (err, stdout) => {
+    res.status(200).send(stdout);
+  });
 });
 
 // 404 Handler
