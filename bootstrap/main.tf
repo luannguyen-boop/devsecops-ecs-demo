@@ -30,10 +30,13 @@ variable "project_name" {
   default = "devsecops-ecs-demo"
 }
 
-variable "github_repo" {
-  description = "owner/repo allowed to assume the roles"
+# GitHub "immutable subject" format: owner@owner_id/repo@repo_id
+# (check with: gh api repos/OWNER/REPO/actions/oidc/customization/sub)
+# IDs stop a re-created repo with the same name from assuming the roles.
+variable "github_sub_prefix" {
+  description = "OIDC sub claim prefix of the repo allowed to assume the roles"
   type        = string
-  default     = "luannguyen-boop/devsecops-ecs-demo"
+  default     = "repo:luannguyen-boop@272484486/devsecops-ecs-demo@1488015658"
 }
 
 provider "aws" {
@@ -137,8 +140,8 @@ data "aws_iam_policy_document" "trust_ci" {
       test     = "StringEquals"
       variable = "${local.oidc_host}:sub"
       values = [
-        "repo:${var.github_repo}:ref:refs/heads/main",
-        "repo:${var.github_repo}:pull_request",
+        "${var.github_sub_prefix}:ref:refs/heads/main",
+        "${var.github_sub_prefix}:pull_request",
       ]
     }
   }
@@ -159,7 +162,7 @@ data "aws_iam_policy_document" "trust_deploy" {
     condition {
       test     = "StringEquals"
       variable = "${local.oidc_host}:sub"
-      values   = ["repo:${var.github_repo}:environment:production"]
+      values   = ["${var.github_sub_prefix}:environment:production"]
     }
   }
 }
