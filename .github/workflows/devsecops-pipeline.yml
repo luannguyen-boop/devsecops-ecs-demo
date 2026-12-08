@@ -258,7 +258,7 @@ jobs:
   terraform-plan:
     name: Terraform Plan & OPA Policy Check
     runs-on: ubuntu-latest
-    needs: [iac-security-scan, image-build-scan-push]
+    needs: [terraform-format-validate, image-build-scan-push]
     defaults:
       run:
         working-directory: terraform
@@ -315,7 +315,7 @@ jobs:
   terraform-apply:
     name: Deploy to Production (approval required)
     runs-on: ubuntu-latest
-    needs: [terraform-plan]
+    needs: [terraform-plan, iac-security-scan]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.terraform-plan.outputs.has_changes == 'true'
     environment: production
     concurrency:
